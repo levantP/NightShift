@@ -4,6 +4,7 @@ import webbrowser
 import math
 import random
 import struct
+import sys
 import wave
 import calendar
 import ctypes
@@ -100,6 +101,11 @@ BLUE, GREEN = "#8ea1ff", "#7ee0a1"
 
 root = tk.Tk()
 root.title("NightShift")
+try:  # works both from source and inside the exe
+    root.iconbitmap(default=os.path.join(getattr(sys, "_MEIPASS",
+                    os.path.dirname(os.path.abspath(__file__))), "nightshift.ico"))
+except tk.TclError:
+    pass
 root.geometry("1100x700")
 root.attributes("-fullscreen", True)
 c = tk.Canvas(root, bg=BG, highlightthickness=0)
