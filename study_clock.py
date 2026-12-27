@@ -438,20 +438,52 @@ def draw_settings(W, H, u):
 
 apply_settings()
 # Paste your Discord Application ID between the quotes to show your status.
-DISCORD_APP_ID = ""
+DISCORD_APP_ID = "1586703794908168244"
+
+
+def discord_send(pipe, op, data):
+    """Send one message to Discord and return its reply."""
+    body = json.dumps(data).encode()
+    pipe.write(struct.pack("<II", op, len(body)) + body)
+
+    def read(size):
+        chunk = b""
+        while len(chunk) < size:
+            part = pipe.read(size - len(chunk))
+            if not part:
+                raise OSError("Discord closed the connection")
+            chunk += part
+        return chunk
+
+    code, size = struct.unpack("<II", read(8))
+    reply = json.loads(read(size))
+    if code == 2 or reply.get("evt") == "ERROR":
+        raise OSError(f"Discord said: {reply}")
+    return reply
 
 
 def discord_status():
-    try:
-        from pypresence import Presence
-        asyncio.set_event_loop(asyncio.new_event_loop())
-        presence = Presence(DISCORD_APP_ID)
-        presence.connect()
-        while True:
-            presence.update(details="Studying" if end_at and not on_break else "Taking a break")
-            time.sleep(15)
-    except Exception as e:
-        print("Discord status unavailable:", e)
+    while True:  # reconnects if Discord starts late or restarts
+        errors = []
+        for n in range(10):
+            try:
+                with open(rf"\\.\pipe\discord-ipc-{n}", "r+b", buffering=0) as pipe:
+                    discord_send(pipe, 0, {"v": 1, "client_id": DISCORD_APP_ID})
+                    print(f"Connected to Discord (pipe {n})")
+                    while True:
+                        state_text = ("Studying" if end_at and not on_break
+                                      else "Taking a break")
+                        discord_send(pipe, 1, {
+                            "cmd": "SET_ACTIVITY", "nonce": str(time.time()),
+                            "args": {"pid": os.getpid(),
+                                     "activity": {"details": state_text}}})
+                        time.sleep(15)
+            except FileNotFoundError:
+                pass
+            except Exception as e:
+                errors.append(f"pipe {n}: {e!r}")
+        print("Discord status unavailable, retrying.", "; ".join(errors))
+        time.sleep(15)
 
 
 show_calendar = False
