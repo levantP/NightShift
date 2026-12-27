@@ -13,7 +13,7 @@ A full-screen study timer for Windows 10/11.
 
 **From source:** install Python (tick "Add Python to PATH"), click **Code > Download ZIP**, extract it and double-click `run.bat`.
 
-Optional Discord status: put your Application ID in `DISCORD_APP_ID`.
+Discord status: if Discord is open, NightShift shows on your profile as "Studying" or "Taking a break". You can turn activity sharing off in Discord under Settings → Activity Privacy.
 
 ## Privacy
 
