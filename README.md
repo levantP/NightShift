@@ -22,4 +22,4 @@ Logs, settings and app or tab names are saved in your user folder. The song
 title and artist are sent to LRCLIB to look up lyrics.
 
 Made by levantp.
-and help from Claude,A fun project for getting some hands-on experience with Python and GitHub :)
+and help from Claude, A fun project for getting some hands-on experience with Python and GitHub :)
