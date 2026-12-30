@@ -9,11 +9,17 @@ A full-screen study timer for Windows 10/11.
 
 ## Get it
 
-**Easy way:** download `NightShift.exe` from [Releases](https://github.com/levantP/NightShift/releases) and double-click it.
+**Easy way:** download `NightShift.exe` from [Releases](https://github.com/levantP/NightShift/releases) and double-click it. Windows may warn you because the app isn't signed: click **More info > Run anyway**.
+
+**Older versions:** every past release stays on the Releases page.
 
 **From source:** install Python (tick "Add Python to PATH"), click **Code > Download ZIP**, extract it and double-click `run.bat`.
 
-Discord status: if Discord is open, NightShift shows on your profile as "Studying" or "Taking a break". You can turn activity sharing off in Discord under Settings → Activity Privacy.
+Discord status: if Discord is open, NightShift shows on your profile as "Studying" or "Taking a break". It's on by default; turn it off in NightShift under Settings → General.
+
+## Build the exe yourself
+
+Double-click `build.bat`. The result is `dist\NightShift.exe`.
 
 ## Privacy
 
