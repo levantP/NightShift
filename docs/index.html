@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NightShift mobile</title>
+<meta name="claude:search" content="NightShift is a study timer for phones with focus and break sessions, a study log, daily goal, streak and calendar. Themes include a night sky wallpaper. Also known as a Pomodoro timer.">
+<meta name="theme-color" content="#0d0f17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#0d0f17;--card:#171a26;--text:#f2f3f8;--dim:#7f869f;--accent:#8ea1ff;--good:#7ee0a1}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,sans-serif;min-height:100vh}
+#wall{position:fixed;inset:0;background-size:cover;background-position:center;z-index:-1}
+main{max-width:480px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(90px + env(safe-area-inset-bottom))}
+h1{font-size:26px;margin:4px 0 14px;font-weight:600}h2{font-size:13px;color:var(--accent);margin:0 0 10px;letter-spacing:.06em}
+.card{background:color-mix(in srgb,var(--card) 92%,transparent);border-radius:22px;padding:16px;margin-bottom:12px}
+button,input{font:inherit;color:var(--text);border:0;border-radius:999px;background:var(--card);min-height:46px;padding:0 18px}
+button{cursor:pointer;font-weight:600}input{width:100%;text-align:center;min-width:0}
+.card button,.card input{background:var(--bg)}
+button.primary,.card button.primary,button.on,.card button.on{background:var(--accent);color:var(--bg)}
+.card button.good{background:var(--good);color:var(--bg)}
+.row{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.line{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0}
+.line small,.dim{color:var(--dim)}
+.ring{position:relative;width:min(76vw,320px);aspect-ratio:1;margin:18px auto}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#time{font-size:min(19vw,80px);font-weight:200;background:none;font-variant-numeric:tabular-nums;min-height:0;padding:0;line-height:1.2}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);text-align:center}.stats b{display:block;font-size:24px;font-weight:300}
+.bar{height:8px;border-radius:8px;background:var(--bg);overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;background:var(--good)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal button{padding:0;border-radius:12px;min-height:44px;font-weight:400}.cal .hit{background:var(--good);color:var(--bg)}
+.cal .ev{text-decoration:underline;text-underline-offset:4px;font-weight:800}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);display:flex;justify-content:center;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;max-width:120px;padding:0 4px;color:var(--dim)}nav button.on{color:var(--bg)}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:var(--text);color:var(--bg);border-radius:14px;padding:12px;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="wall"></div>
+<main></main>
+<div id="toast" role="status" hidden></div>
+<nav></nav>
+<script>
+const THEMES={Midnight:['#0d0f17','#171a26','#f2f3f8','#7f869f','#8ea1ff','#7ee0a1'],
+Forest:['#0e1712','#18261e','#eef5ee','#86a091','#8fd694','#e6c36a'],
+Sunset:['#1c1017','#2c1a24','#fdf0ec','#b48c96','#ff8f70','#ffc978'],
+Light:['#f4f2ee','#ffffff','#1d1f27','#474b57','#3348b8','#12603a']};
+const $=s=>document.querySelector(s), memory={};
+function load(k,d){try{const v=localStorage.getItem('ns_'+k);if(v!==null)return JSON.parse(v)}catch(e){}return k in memory?memory[k]:d}
+function store(k,v){memory[k]=v;try{localStorage.setItem('ns_'+k,JSON.stringify(v))}catch(e){toast('Could not save on this phone')}}
+let opt=Object.assign({theme:'Midnight',focus:25,short:5,long:15,auto:true,sound:true,click:true,wall:true,awake:true,goal:120,label:'Math',image:''},load('opt',{}));
+let logs=load('logs',[]), events=load('events',[]);
+let t=load('timer',null)||{brk:false,total:opt.focus*60,left:opt.focus*60,end:null,studied:0,began:null,rounds:0};
+let page='timer', month=new Date(), picked=day(new Date()), armed=null;
+
+function day(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function dur(s){const m=Math.floor(s/60);return m>=60?`${Math.floor(m/60)}h ${m%60}m`:`${m}m`}
+const daySecs=d=>logs.filter(e=>e.date===d).reduce((a,e)=>a+e.seconds,0);
+const left=()=>t.end?Math.max(0,(t.end-Date.now())/1000):t.left;
+const running=()=>t.studied+(t.began?(Math.min(Date.now(),t.end||Date.now())-t.began)/1000:0);
+function streak(){let d=new Date(),n=0;
+  const met=k=>{const e=logs.filter(x=>x.date===k);return e.length&&daySecs(k)>=(k===day(new Date())?opt.goal:e[e.length-1].goal)*60};
+  if(!met(day(d)))d.setDate(d.getDate()-1);
+  while(met(day(d))){n++;d.setDate(d.getDate()-1)}return n}
+
+let toastTimer;
+function toast(m){const e=$('#toast');e.textContent=m;e.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.hidden=true,3500)}
+let audio;
+function beep(freq,len,times){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();
+  for(let i=0;i<times;i++){const o=audio.createOscillator(),g=audio.createGain(),at=audio.currentTime+i*(len+.12);
+  o.frequency.value=freq;g.gain.setValueAtTime(.2,at);g.gain.exponentialRampToValueAtTime(.001,at+len);
+  o.connect(g).connect(audio.destination);o.start(at);o.stop(at+len)}}catch(e){}}
+let lock=null;
+async function wake(){try{if(opt.awake&&t.end&&!lock){lock=await navigator.wakeLock.request('screen');lock.onrelease=()=>lock=null}
+  else if((!t.end||!opt.awake)&&lock){await lock.release();lock=null}}catch(e){}}
+
+function keep(){store('timer',t);wake()}
+function record(when){ // save the current study time
+  const s=Math.round(running()), had=s>0;t.studied=0;t.began=null;
+  if(s>=60){const d=new Date(when||Date.now());
+    logs.push({id:Date.now()+'',date:day(d),time:d.toTimeString().slice(0,5),label:opt.label.trim()||'Study',seconds:s,goal:opt.goal});
+    store('logs',logs);toast(`Saved ${dur(s)}`)}
+  else if(had)toast('Under 1 min, not saved')}
+function fresh(){Object.assign(t,{brk:false,total:opt.focus*60,left:opt.focus*60,end:null,studied:0,began:null})}
+function startPause(){
+  if(t.end){t.left=left();if(t.began){t.studied=running();t.began=null}t.end=null}
+  else{if(t.left<=0)fresh();t.end=Date.now()+t.left*1000;t.began=t.brk?null:Date.now()}
+  keep()}
+function finish(){
+  if(!t.end||Date.now()<t.end)return;
+  const at=t.end;
+  if(t.brk)fresh();
+  else{record(at);t.rounds++;fresh();
+    if(opt.auto){const len=(t.rounds%4?opt.short:opt.long)*60;
+      if(at+len*1000>Date.now())Object.assign(t,{brk:true,total:len,left:len,end:at+len*1000})}}
+  if(opt.sound){beep(880,.25,3);try{navigator.vibrate([200,100,200])}catch(e){}}
+  keep();render()}
+function setFocus(m){record();opt.focus=Math.min(600,Math.max(1,m));store('opt',opt);fresh();keep()}
+
+const btn=(a,label,cls='',arg='')=>`<button class="${cls}" data-a="${a}" data-v="${esc(arg)}">${label}</button>`;
+const sw=(k,name,note)=>`<div class="line"><span>${name}<br><small>${note}</small></span>${btn('toggle',opt[k]?'On':'Off',opt[k]?'on':'',k)}</div>`;
+const step=(k,name,unit,by)=>`<div class="line"><span>${name}<br><small>${opt[k]} ${unit}</small></span><span class="row">${btn('down','&minus;','',k+':'+by)}${btn('up','+','',k+':'+by)}</span></div>`;
+const del=(kind,id)=>btn('del',armed===id?'Sure?':'&#10005;',armed===id?'on':'',kind+':'+id);
+const entry=e=>`<div class="line"><span>${esc(e.label)}<br><small>${e.date.slice(5)} ${e.time} · ${dur(e.seconds)}</small></span>${del('log',e.id)}</div>`;
+function soon(){const now=new Date(day(new Date()));
+  return events.map(e=>({e,n:Math.round((new Date(e.date)-now)/864e5)})).filter(x=>x.n>=0).sort((a,b)=>a.n-b.n)[0]}
+
+const views={
+timer(){const s=soon();return `${s?`<div class="card">${esc(s.e.title)}: ${s.n===0?'today':s.n===1?'tomorrow':'in '+s.n+' days'}</div>`:''}
+ <input id="label" value="${esc(opt.label)}" aria-label="What are you studying?" placeholder="What are you studying?" maxlength="40">
+ <div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="var(--card)" stroke-width="4"/><circle id="arc" cx="50" cy="50" r="46" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" pathLength="100" stroke-dasharray="100"/></svg>
+ <div><button id="time" data-a="edit"></button><input id="mins" type="number" inputmode="numeric" min="1" max="600" aria-label="Minutes" style="width:140px" hidden><span id="status" class="dim"></span><small class="dim">tap time to change</small></div></div>
+ <div class="row">${btn('less','-5 min')}${btn('go',t.end?'Pause':'Start','primary')}${btn('more','+5 min')}</div>
+ <div class="row" style="margin-top:8px">${btn('reset','Reset')}${btn('stop','Stop &amp; save')}</div>`},
+log(){const week=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return [d,daySecs(day(d))/60]});
+ const most=Math.max(opt.goal,...week.map(w=>w[1])),today=daySecs(day(new Date()));
+ return `<h1>Study log</h1><div class="card"><div class="stats"><div><b>${dur(today)}</b><small class="dim">today</small></div><div><b>${Math.min(100,Math.floor(today/60*100/opt.goal))}%</b><small class="dim">of goal</small></div><div><b>${streak()}</b><small class="dim">day streak</small></div></div><div class="bar"><i style="width:${Math.min(100,today/60*100/opt.goal)}%"></i></div></div>
+ <div class="card"><h2>LAST 7 DAYS (MINUTES)</h2><div class="cal" style="align-items:end">${week.map(([d,m])=>`<div><small>${Math.floor(m)}</small><div style="height:${m/most*90}px;background:var(--good);border-radius:6px"></div><small class="dim">${d.toLocaleDateString('en',{weekday:'short'})}</small></div>`).join('')}</div></div>
+ <div class="card"><h2>SESSIONS</h2>${logs.slice(-30).reverse().map(entry).join('')||'<span class="dim">No sessions yet. Finish a timer to see it here.</span>'}</div>`},
+calendar(){const y=month.getFullYear(),m=month.getMonth(),skip=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate();
+ let cells=['M','T','W','T','F','S','S'].map(d=>`<small class="dim">${d}</small>`).join('')+'<span></span>'.repeat(skip);
+ for(let i=1;i<=n;i++){const k=day(new Date(y,m,i)),e=logs.filter(x=>x.date===k),hit=e.length&&daySecs(k)>=e[e.length-1].goal*60;
+  cells+=btn('pick',i,(k===picked?'on ':hit?'hit ':'')+(events.some(x=>x.date===k)?'ev':''),k)}
+ return `<div class="line">${btn('month','&lt;','','-1')}<h1>${month.toLocaleDateString('en',{month:'long',year:'numeric'})}</h1>${btn('month','&gt;','','1')}</div>
+ <div class="card"><div class="cal">${cells}</div><small class="dim">Green: goal reached. Underlined: has an event.</small></div>
+ <div class="card"><h2>EVENTS ON ${picked}</h2>${events.filter(e=>e.date===picked).map(e=>`<div class="line"><span>${esc(e.title)}</span>${del('event',e.id)}</div>`).join('')}
+ <div class="row" style="flex-wrap:nowrap"><input id="event" placeholder="New event" maxlength="60">${btn('add','Add','primary')}</div></div>
+ <div class="card"><h2>STUDY SESSIONS</h2>${logs.filter(e=>e.date===picked).map(entry).join('')||'<span class="dim">No sessions</span>'}</div>`},
+settings(){return `<h1>Settings</h1>
+ <div class="card"><h2>TIMER</h2>${step('focus','Focus length','min',5)}${step('short','Short break','min',1)}${step('long','Long break','min',5)}${step('goal','Daily goal','min',15)}${sw('auto','Auto breaks','Start a break after each session')}${sw('awake','Keep screen on','While the timer runs')}</div>
+ <div class="card"><h2>LOOK</h2><div class="row">${Object.keys(THEMES).map(n=>btn('theme',n,opt.theme===n?'on':'',n)).join('')}</div>${sw('wall','Wallpaper','Picture behind the app')}<div class="row">${btn('choose','Choose picture')}${btn('demo','Night sky')}</div><input type="file" id="file" accept="image/*" hidden></div>
+ <div class="card"><h2>SOUND</h2>${sw('sound','Alarm sound','When time is up, if the app is open')}${sw('click','Button clicks','A soft sound on tap')}</div>`}};
+
+const sky='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 160" preserveAspectRatio="xMidYMid slice">'+
+ [...Array(60)].map((_,i)=>`<rect x="${(i*37+i*i*7)%90}" y="${(i*53+i*i*3)%130}" width=".7" height=".7" fill="#dfe6ff"/>`).join('')+
+ '<circle cx="70" cy="18" r="6" fill="#fff2bd"/><path d="M0 160V132L22 120L46 142L68 127L90 141V160Z" fill="#1d2a4a"/></svg>');
+function look(){const c=THEMES[opt.theme]||THEMES.Midnight;
+ ['bg','card','text','dim','accent','good'].forEach((k,i)=>document.documentElement.style.setProperty('--'+k,c[i]));
+ $('meta[name=theme-color]').content=c[0];
+ const tint=c[0]+(opt.theme==='Light'?'e0':'80');
+ $('#wall').style.backgroundImage=opt.wall?`linear-gradient(${tint},${tint}),url("${opt.image||sky}")`:'none'}
+function paint(){if(page!=='timer')return;const l=left(),s=Math.ceil(l);
+ $('#time').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+ $('#arc').style.strokeDashoffset=100-100*Math.min(1,l/t.total);$('#arc').style.opacity=l>0?1:0;
+ $('#status').textContent=t.brk?(t.end?'BREAK':'BREAK PAUSED'):t.end?'FOCUS':t.left<t.total?'PAUSED':'READY'}
+function render(){look();$('main').innerHTML=views[page]();
+ $('nav').innerHTML=[['timer','Timer'],['log','Log'],['calendar','Calendar'],['settings','Settings']].map(([k,n])=>btn('page',n,page===k?'on':'',k)).join('');paint()}
+
+const actions={
+ page:v=>{page=v;armed=null;scrollTo(0,0)}, go:startPause,
+ reset:()=>{fresh();keep()}, stop:()=>{record();fresh();keep()},
+ less:()=>setFocus(Math.ceil(opt.focus/5)*5-5), more:()=>setFocus(Math.floor(opt.focus/5)*5+5),
+ toggle:k=>{opt[k]=!opt[k];store('opt',opt);wake()},
+ theme:v=>{opt.theme=v;store('opt',opt)}, demo:()=>{opt.image='';opt.wall=true;store('opt',opt)},
+ month:v=>{month=new Date(month.getFullYear(),month.getMonth()+ +v,1)}, pick:v=>{picked=v},
+ add:()=>{const title=$('#event').value.trim();if(title){events.push({id:Date.now()+'',date:picked,title});store('events',events)}},
+ del:v=>{const [kind,id]=v.split(':');if(armed!==id){armed=id;return}armed=null;
+  if(kind==='log'){logs=logs.filter(e=>e.id!==id);store('logs',logs)}else{events=events.filter(e=>e.id!==id);store('events',events)}}};
+function adjust(v,sign){const [k,by]=v.split(':'),limits={focus:[1,600],short:[1,60],long:[1,60],goal:[15,960]}[k];
+ const n=Math.min(limits[1],Math.max(limits[0],opt[k]+sign*by));
+ if(k==='focus')setFocus(n);else{opt[k]=n;store('opt',opt)}}
+actions.up=v=>adjust(v,1);actions.down=v=>adjust(v,-1);
+
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;
+ const a=b.dataset.a;if(opt.click)beep(600,.03,1);
+ if(a==='edit'){b.hidden=true;const i=$('#mins');i.hidden=false;i.value=opt.focus;i.focus();i.select();return}
+ if(a==='choose'){$('#file').click();return}
+ actions[a](b.dataset.v);render()});
+document.addEventListener('input',e=>{if(e.target.id==='label'){opt.label=e.target.value;store('opt',opt)}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.target.id==='event'){actions.add();render()}else if(e.target.tagName==='INPUT')e.target.blur()}});
+document.addEventListener('change',e=>{
+ if(e.target.id==='mins'){const n=parseInt(e.target.value,10);if(n>=1&&n!==opt.focus)setFocus(n)}
+ if(e.target.id==='file'&&e.target.files[0]){const img=new Image(),url=URL.createObjectURL(e.target.files[0]);
+  img.onload=()=>{const k=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement('canvas');
+   c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+   opt.image=c.toDataURL('image/jpeg',.75);opt.wall=true;store('opt',opt);URL.revokeObjectURL(url);render()};
+  img.onerror=()=>toast('Could not open that picture');img.src=url}});
+document.addEventListener('focusout',e=>{if(e.target.id==='mins')setTimeout(()=>{if(page==='timer'&&$('#mins')){$('#mins').hidden=true;$('#time').hidden=false;paint()}})});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){finish();wake();paint()}});
+setInterval(()=>{finish();paint()},250);
+finish();render();wake();
+if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
+</script>
+</body>
+</html>
