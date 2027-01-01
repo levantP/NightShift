@@ -39,6 +39,28 @@ nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);display:flex;j
 nav button{flex:1;max-width:120px;padding:0 4px;color:var(--dim)}nav button.on{color:var(--bg)}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:var(--text);color:var(--bg);border-radius:14px;padding:12px;text-align:center}
 [hidden]{display:none!important}
+#wall svg{width:100%;height:100%;overflow:hidden}
+.ring{width:calc(min(100%,72vh) * var(--size,.82));container-type:inline-size}
+#time{font-size:23cqw}
+.ring.digits svg{display:none}.ring.digits{aspect-ratio:1.8}.ring.digits #time{font-size:27cqw}
+input[type=range]{display:block;width:min(100%,320px);margin:0 auto 10px;padding:0;background:none;min-height:36px;accent-color:var(--accent)}
+.zen nav{display:none}
+.zen main{max-width:none;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.zen .ring{width:calc(min(100%,68vh) * var(--size,.82))}
+@media (min-width:700px),(orientation:landscape) and (min-width:560px){
+ main{max-width:1100px}
+ main.log,main.calendar,main.settings{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items:start;align-content:start}
+ main>h1,main>.line{grid-column:1/-1}
+ main.calendar>.card:first-of-type{grid-row:span 2}
+}
+@media (min-width:700px) and (orientation:portrait){main.timer{max-width:680px}}
+@media (min-width:560px) and (orientation:landscape){
+ main.timer:not(.solo){display:grid;grid-template-columns:3fr 2fr;gap:0 24px;align-items:center;align-content:center;min-height:calc(100vh - 70px)}
+}
+@media (orientation:landscape) and (max-height:500px){
+ .ring,.zen .ring{width:calc(min(100%,62vh) * var(--size,.82));margin:4px auto}
+ main.timer{padding-top:8px;padding-bottom:70px}
+}
 </style>
 </head>
 <body>
@@ -54,10 +76,10 @@ Light:['#f4f2ee','#ffffff','#1d1f27','#474b57','#3348b8','#12603a']};
 const $=s=>document.querySelector(s), memory={};
 function load(k,d){try{const v=localStorage.getItem('ns_'+k);if(v!==null)return JSON.parse(v)}catch(e){}return k in memory?memory[k]:d}
 function store(k,v){memory[k]=v;try{localStorage.setItem('ns_'+k,JSON.stringify(v))}catch(e){toast('Could not save on this phone')}}
-let opt=Object.assign({theme:'Midnight',focus:25,short:5,long:15,auto:true,sound:true,click:true,wall:true,awake:true,goal:120,label:'Math',image:''},load('opt',{}));
+let opt=Object.assign({theme:'Midnight',focus:25,short:5,long:15,auto:true,sound:true,click:true,wall:true,awake:true,goal:120,label:'Math',image:'',size:82,face:'ring',showLabel:true,showToday:true,showEvent:true,showLog:true,showCal:true,mySky:true},load('opt',{}));
 let logs=load('logs',[]), events=load('events',[]);
 let t=load('timer',null)||{brk:false,total:opt.focus*60,left:opt.focus*60,end:null,studied:0,began:null,rounds:0};
-let page='timer', month=new Date(), picked=day(new Date()), armed=null;
+let page='timer', month=new Date(), picked=day(new Date()), armed=null, zen=false;
 
 function day(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -113,12 +135,18 @@ function soon(){const now=new Date(day(new Date()));
   return events.map(e=>({e,n:Math.round((new Date(e.date)-now)/864e5)})).filter(x=>x.n>=0).sort((a,b)=>a.n-b.n)[0]}
 
 const views={
-timer(){const s=soon();return `${s?`<div class="card">${esc(s.e.title)}: ${s.n===0?'today':s.n===1?'tomorrow':'in '+s.n+' days'}</div>`:''}
- <input id="label" value="${esc(opt.label)}" aria-label="What are you studying?" placeholder="What are you studying?" maxlength="40">
- <div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="var(--card)" stroke-width="4"/><circle id="arc" cx="50" cy="50" r="46" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" pathLength="100" stroke-dasharray="100"/></svg>
- <div><button id="time" data-a="edit"></button><input id="mins" type="number" inputmode="numeric" min="1" max="600" aria-label="Minutes" style="width:140px" hidden><span id="status" class="dim"></span><small class="dim">tap time to change</small></div></div>
- <div class="row">${btn('less','-5 min')}${btn('go',t.end?'Pause':'Start','primary')}${btn('more','+5 min')}</div>
- <div class="row" style="margin-top:8px">${btn('reset','Reset')}${btn('stop','Stop &amp; save')}</div>`},
+timer(){const s=opt.showEvent&&soon(), today=daySecs(day(new Date())), pct=Math.min(100,today/60*100/opt.goal);
+ const clock=`<div class="ring ${opt.face==='digits'?'digits':''}"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="var(--card)" stroke-width="4"/><circle id="arc" cx="50" cy="50" r="46" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" pathLength="100" stroke-dasharray="100"/></svg>
+ <div><button id="time" data-a="edit"></button><input id="mins" type="number" inputmode="numeric" min="1" max="600" aria-label="Minutes" style="width:140px" hidden><span id="status" class="dim"></span>${zen?'':'<small class="dim">tap time to change</small>'}</div></div>
+ <input type="range" id="size" min="40" max="100" value="${opt.size}" aria-label="Clock size">`;
+ const go=btn('go',t.end?'Pause':'Start','primary');
+ if(zen)return `<div>${clock}<div class="row">${go}${btn('zen','Exit full screen')}</div></div>`;
+ const side=`${s?`<div class="card">${esc(s.e.title)}: ${s.n===0?'today':s.n===1?'tomorrow':'in '+s.n+' days'}</div>`:''}
+ ${opt.showLabel?`<input id="label" value="${esc(opt.label)}" aria-label="What are you studying?" placeholder="What are you studying?" maxlength="40" style="margin-bottom:12px">`:''}
+ <div class="row">${btn('less','-5 min')}${go}${btn('more','+5 min')}</div>
+ <div class="row" style="margin:8px 0 12px">${btn('reset','Reset')}${btn('stop','Stop &amp; save')}${btn('zen','Full screen')}</div>
+ ${opt.showToday?`<div class="card">Today: ${dur(today)} of ${dur(opt.goal*60)}<div class="bar"><i style="width:${pct}%"></i></div>${opt.mySky?`<small class="dim">Stars this week: ${logs.filter(e=>e.date>=weekStart()).length}</small>`:''}</div>`:''}`;
+ return `<div>${clock}</div><div>${side}</div>`},
 log(){const week=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return [d,daySecs(day(d))/60]});
  const most=Math.max(opt.goal,...week.map(w=>w[1])),today=daySecs(day(new Date()));
  return `<h1>Study log</h1><div class="card"><div class="stats"><div><b>${dur(today)}</b><small class="dim">today</small></div><div><b>${Math.min(100,Math.floor(today/60*100/opt.goal))}%</b><small class="dim">of goal</small></div><div><b>${streak()}</b><small class="dim">day streak</small></div></div><div class="bar"><i style="width:${Math.min(100,today/60*100/opt.goal)}%"></i></div></div>
@@ -135,25 +163,45 @@ calendar(){const y=month.getFullYear(),m=month.getMonth(),skip=(new Date(y,m,1).
  <div class="card"><h2>STUDY SESSIONS</h2>${logs.filter(e=>e.date===picked).map(entry).join('')||'<span class="dim">No sessions</span>'}</div>`},
 settings(){return `<h1>Settings</h1>
  <div class="card"><h2>TIMER</h2>${step('focus','Focus length','min',5)}${step('short','Short break','min',1)}${step('long','Long break','min',5)}${step('goal','Daily goal','min',15)}${sw('auto','Auto breaks','Start a break after each session')}${sw('awake','Keep screen on','While the timer runs')}</div>
- <div class="card"><h2>LOOK</h2><div class="row">${Object.keys(THEMES).map(n=>btn('theme',n,opt.theme===n?'on':'',n)).join('')}</div>${sw('wall','Wallpaper','Picture behind the app')}<div class="row">${btn('choose','Choose picture')}${btn('demo','Night sky')}</div><input type="file" id="file" accept="image/*" hidden></div>
+ <div class="card"><h2>LOOK</h2><div class="row">${Object.keys(THEMES).map(n=>btn('theme',n,opt.theme===n?'on':'',n)).join('')}</div>${sw('wall','Wallpaper','Picture behind the app')}${sw('mySky','My sky','A star per session, moon fills with your goal')}<div class="row">${btn('choose','Choose picture')}${btn('demo','Night sky')}</div><input type="file" id="file" accept="image/*" hidden></div>
+ <div class="card"><h2>CLOCK</h2><div class="row">${btn('face','Ring',opt.face==='ring'?'on':'','ring')}${btn('face','Digits only',opt.face==='digits'?'on':'','digits')}</div></div>
+ <div class="card"><h2>SHOW ON SCREEN</h2>${sw('showLabel','Subject box','What you are studying')}${sw('showToday','Today panel','Progress to your daily goal')}${sw('showEvent','Next event','Reminder above the buttons')}${sw('showLog','Log tab','Your sessions and streak')}${sw('showCal','Calendar tab','Events and past days')}</div>
  <div class="card"><h2>SOUND</h2>${sw('sound','Alarm sound','When time is up, if the app is open')}${sw('click','Button clicks','A soft sound on tap')}</div>`}};
 
-const sky='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 160" preserveAspectRatio="xMidYMid slice">'+
- [...Array(60)].map((_,i)=>`<rect x="${(i*37+i*i*7)%90}" y="${(i*53+i*i*3)%130}" width=".7" height=".7" fill="#dfe6ff"/>`).join('')+
- '<circle cx="70" cy="18" r="6" fill="#fff2bd"/><path d="M0 160V132L22 120L46 142L68 127L90 141V160Z" fill="#1d2a4a"/></svg>');
+const scene=plain=>'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 160" preserveAspectRatio="xMidYMid slice">'+
+ (plain?[]:[...Array(60)]).map((_,i)=>`<rect x="${(i*37+i*i*7)%90}" y="${(i*53+i*i*3)%130}" width=".7" height=".7" fill="#dfe6ff"/>`).join('')+
+ (plain?'':'<circle cx="70" cy="18" r="6" fill="#fff2bd"/>')+'<path d="M0 160V132L22 120L46 142L68 127L90 141V160Z" fill="#1d2a4a"/></svg>');
+function seeded(id,n){let h=2166136261;for(const c of id+':'+n)h=Math.imul(h^c.charCodeAt(0),16777619);h^=h>>>16;h=Math.imul(h,0x85ebca6b);h^=h>>>13;h=Math.imul(h,0xc2b2ae35);h^=h>>>16;return (h>>>0)/4294967296}
+const weekStart=()=>{const d=new Date();d.setDate(d.getDate()-(d.getDay()+6)%7);return day(d)};
+function drawSky(){if(!opt.mySky){$('#wall').innerHTML='';return}
+ const from=weekStart(), week=logs.filter(e=>e.date>=from), past=logs.filter(e=>e.date<from).slice(-300);
+ const at=e=>[4+seeded(e.id,1)*92,3+seeded(e.id,2)*50];
+ let out=past.map(e=>{const [x,y]=at(e);return `<circle cx="${x}%" cy="${y}%" r="1.3" fill="var(--text)" opacity=".45"/>`}).join('');
+ if(week.length>=5){const rest=week.map(at).sort((a,b)=>a[0]-b[0]), pts=[rest.shift()];
+  while(rest.length){const [x,y]=pts[pts.length-1], d=q=>Math.hypot(q[0]-x,(q[1]-y)*2);rest.sort((a,b)=>d(a)-d(b));pts.push(rest.shift())}
+  out+=pts.slice(1).map((q,i)=>`<line x1="${pts[i][0]}%" y1="${pts[i][1]}%" x2="${q[0]}%" y2="${q[1]}%" stroke="var(--accent)" opacity=".4"/>`).join('')}
+ out+=week.map(e=>{const [x,y]=at(e),r=Math.min(5,2+e.seconds/1500);return `<circle cx="${x}%" cy="${y}%" r="${r*2.5}" fill="var(--accent)" opacity=".18"/><circle cx="${x}%" cy="${y}%" r="${r}" fill="var(--text)"/>`}).join('');
+ // moon: thin crescent at 0% of today's goal, full at 100%
+ const p=Math.max(.1,Math.min(1,daySecs(day(new Date()))/60/opt.goal)), r=18, moon=opt.theme==='Light'?'#b98a00':'#fff2bd';
+ out+=`<svg x="90%" y="7%" style="overflow:visible;width:1px;height:1px"><circle r="${r}" fill="${moon}" opacity=".12"/><path d="M0 ${-r}A${r} ${r} 0 0 1 0 ${r}A${r*Math.abs(1-2*p)} ${r} 0 0 ${p<.5?0:1} 0 ${-r}Z" fill="${moon}"/></svg>`;
+ $('#wall').innerHTML=`<svg aria-hidden="true">${out}</svg>`}
 function look(){const c=THEMES[opt.theme]||THEMES.Midnight;
  ['bg','card','text','dim','accent','good'].forEach((k,i)=>document.documentElement.style.setProperty('--'+k,c[i]));
  $('meta[name=theme-color]').content=c[0];
  const tint=c[0]+(opt.theme==='Light'?'e0':'80');
- $('#wall').style.backgroundImage=opt.wall?`linear-gradient(${tint},${tint}),url("${opt.image||sky}")`:'none'}
+ $('#wall').style.backgroundImage=opt.wall?`linear-gradient(${tint},${tint}),url("${opt.image||scene(opt.mySky)}")`:'none'}
 function paint(){if(page!=='timer')return;const l=left(),s=Math.ceil(l);
  $('#time').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
  $('#arc').style.strokeDashoffset=100-100*Math.min(1,l/t.total);$('#arc').style.opacity=l>0?1:0;
  $('#status').textContent=t.brk?(t.end?'BREAK':'BREAK PAUSED'):t.end?'FOCUS':t.left<t.total?'PAUSED':'READY'}
-function render(){look();$('main').innerHTML=views[page]();
- $('nav').innerHTML=[['timer','Timer'],['log','Log'],['calendar','Calendar'],['settings','Settings']].map(([k,n])=>btn('page',n,page===k?'on':'',k)).join('');paint()}
+function sizeClock(){document.documentElement.style.setProperty('--size',opt.size/100)}
+function render(){look();drawSky();sizeClock();document.body.classList.toggle('zen',zen);
+ $('main').className=page+(zen?' solo':'');$('main').innerHTML=views[page]();
+ $('nav').innerHTML=[['timer','Timer'],['log','Log'],['calendar','Calendar'],['settings','Settings']].filter(([k])=>(k!=='log'||opt.showLog)&&(k!=='calendar'||opt.showCal)).map(([k,n])=>btn('page',n,page===k?'on':'',k)).join('');paint()}
 
 const actions={
+ zen:()=>{zen=!zen;try{const r=zen?document.documentElement.requestFullscreen():document.fullscreenElement&&document.exitFullscreen();if(r)r.catch(()=>{})}catch(e){}},
+ face:v=>{opt.face=v;store('opt',opt)},
  page:v=>{page=v;armed=null;scrollTo(0,0)}, go:startPause,
  reset:()=>{fresh();keep()}, stop:()=>{record();fresh();keep()},
  less:()=>setFocus(Math.ceil(opt.focus/5)*5-5), more:()=>setFocus(Math.floor(opt.focus/5)*5+5),
@@ -164,7 +212,8 @@ const actions={
  del:v=>{const [kind,id]=v.split(':');if(armed!==id){armed=id;return}armed=null;
   if(kind==='log'){logs=logs.filter(e=>e.id!==id);store('logs',logs)}else{events=events.filter(e=>e.id!==id);store('events',events)}}};
 function adjust(v,sign){const [k,by]=v.split(':'),limits={focus:[1,600],short:[1,60],long:[1,60],goal:[15,960]}[k];
- const n=Math.min(limits[1],Math.max(limits[0],opt[k]+sign*by));
+ const next=sign>0?(Math.floor(opt[k]/by)+1)*by:(Math.ceil(opt[k]/by)-1)*by;
+ const n=Math.min(limits[1],Math.max(limits[0],next));
  if(k==='focus')setFocus(n);else{opt[k]=n;store('opt',opt)}}
 actions.up=v=>adjust(v,1);actions.down=v=>adjust(v,-1);
 
@@ -174,6 +223,9 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
  if(a==='choose'){$('#file').click();return}
  actions[a](b.dataset.v);render()});
 document.addEventListener('input',e=>{if(e.target.id==='label'){opt.label=e.target.value;store('opt',opt)}});
+document.addEventListener('input',e=>{if(e.target.id==='size'){opt.size=+e.target.value;sizeClock()}});
+document.addEventListener('change',e=>{if(e.target.id==='size')store('opt',opt)});
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&zen){zen=false;render()}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.target.id==='event'){actions.add();render()}else if(e.target.tagName==='INPUT')e.target.blur()}});
 document.addEventListener('change',e=>{
  if(e.target.id==='mins'){const n=parseInt(e.target.value,10);if(n>=1&&n!==opt.focus)setFocus(n)}
@@ -183,7 +235,7 @@ document.addEventListener('change',e=>{
    opt.image=c.toDataURL('image/jpeg',.75);opt.wall=true;store('opt',opt);URL.revokeObjectURL(url);render()};
   img.onerror=()=>toast('Could not open that picture');img.src=url}});
 document.addEventListener('focusout',e=>{if(e.target.id==='mins')setTimeout(()=>{if(page==='timer'&&$('#mins')){$('#mins').hidden=true;$('#time').hidden=false;paint()}})});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){finish();wake();paint()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){finish();wake();drawSky();paint()}});
 setInterval(()=>{finish();paint()},250);
 finish();render();wake();
 if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
