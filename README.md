@@ -19,7 +19,9 @@ A full-screen study timer for Windows 10/11.
 
 ## Get it
 
-**Easy way:** download `NightShift.exe` from [Releases](https://github.com/levantP/NightShift/releases) and double-click it. Windows may warn you because the app isn't signed: click **More info > Run anyway**.
+**Windows:** download [`NightShift.exe`](https://github.com/levantP/NightShift/releases/tag/v1.2) and double-click it. Windows may warn you because the app isn't signed: click **More info > Run anyway**.
+
+**Android phone:** download [`NightShift.apk`](https://github.com/levantP/NightShift/releases/tag/android-v1.0), open it, and tap **Install**. Allow installs from your browser or file app if asked.
 
 **Older versions:** every past release stays on the Releases page.
 
